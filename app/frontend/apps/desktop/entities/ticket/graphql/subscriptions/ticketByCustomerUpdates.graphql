@@ -1,5 +1,0 @@
-subscription ticketByCustomerUpdates($customerId: ID!) {
-  ticketByCustomerUpdates(customerId: $customerId) {
-    listChanged
-  }
-}

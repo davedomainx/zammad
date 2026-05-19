@@ -56,6 +56,8 @@ class Authorization < ApplicationModel
       if user.changed?
         user.save
       end
+
+      apply_external_claims(user, hash)
     end
     auth
   end
@@ -83,7 +85,7 @@ class Authorization < ApplicationModel
       end
     end
 
-    Authorization.create!(
+    authorization = Authorization.create!(
       user:     auth_provider.user,
       uid:      auth_provider.uid,
       username: hash['info']['nickname'] || hash['info']['username'] || hash['info']['name'] || hash['info']['email'] || hash['username'],
@@ -91,6 +93,34 @@ class Authorization < ApplicationModel
       token:    hash['credentials']['token'],
       secret:   hash['credentials']['secret']
     )
+
+    apply_external_claims(auth_provider.user, hash)
+
+    authorization
+  end
+
+  # Hook for provider-specific synchronisation of additional user attributes
+  # (e.g. roles and groups) from the OmniAuth auth hash. Called on every login,
+  # both for newly created users and existing ones.
+  #
+  # Currently only the `openid_connect` provider has an implementation; other
+  # providers are no-ops.
+  def self.apply_external_claims(user, hash)
+    return if user.blank?
+    return if hash['provider'] != 'openid_connect'
+
+    Service::Auth::Oidc::ApplyClaims.new(user: user, auth_hash: hash).execute
+  rescue Service::Auth::Oidc::ApplyClaims::UnknownValueError => e
+    # Configured via `unknown_*_handling = fail`. Log the specific reason
+    # (kept out of the user-facing error to avoid leaking realm contents) and
+    # raise AccountError so SessionsController#create_omniauth refuses the login.
+    Rails.logger.error { "Refusing OpenID Connect login for '#{user&.login}': #{e.message}" }
+    raise Authorization::Provider::AccountError
+  rescue => e # rubocop:disable Style/RescueStandardError
+    # Defensive: never let a sync hiccup wedge the login. Log loudly and let
+    # the user through with whatever role/group state they had before.
+    Rails.logger.error { "External claim sync failed for user '#{user&.login}' (provider: #{hash['provider']}): #{e.class}: #{e.message}" }
+    Rails.logger.error { e.backtrace.first(20).join("\n") }
   end
 
   private
@@ -156,3 +186,4 @@ class Authorization < ApplicationModel
   end
 
 end
+

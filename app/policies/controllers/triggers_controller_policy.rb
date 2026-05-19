@@ -1,5 +1,0 @@
-# Copyright (C) 2012-2026 Zammad Foundation, https://zammad-foundation.org/
-
-class Controllers::TriggersControllerPolicy < Controllers::ApplicationControllerPolicy
-  default_permit!('admin.trigger')
-end
